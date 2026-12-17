@@ -68,8 +68,9 @@ public sealed class PolicyConfig
 
     /// <summary>
     /// Set when Config.yaml exists but could not be parsed. The run then deletes
-    /// nothing, including the corrupt-profile remediation that otherwise bypasses
-    /// retention policy, because the exclusions it would have honoured are unknown.
+    /// nothing, whatever the other settings or --force say, and skips deferred deletions
+    /// and corrupt-profile remediation, because the exclusions and protected SIDs it
+    /// would have honoured are unknown.
     /// </summary>
     [YamlIgnore]
     public bool Unreadable { get; set; }

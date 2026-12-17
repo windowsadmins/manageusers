@@ -642,7 +642,7 @@ public sealed class UserEnumerationService
         ref int cbDomainName,
         out int peUse);
 
-    private static string? ResolveSid(string username)
+    internal static string? ResolveSid(string username)
     {
         try
         {

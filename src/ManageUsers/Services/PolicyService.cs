@@ -23,6 +23,19 @@ public sealed class PolicyService
     /// </summary>
     public DeletionPolicy Calculate(InventoryData inventory, bool isEndOfTerm, bool forceMode)
     {
+        // Config.yaml exists but could not be parsed, so the accounts it protects are
+        // unknown. Nothing is deleted, and --force does not override that.
+        if (_config.Unreadable)
+        {
+            _log.Error("Config.yaml could not be parsed — deleting nothing this run");
+            return new DeletionPolicy
+            {
+                DurationDays = -1,
+                Strategy = DeletionStrategy.LoginAndCreation,
+                ForceTermDeletion = false
+            };
+        }
+
         if (forceMode)
         {
             _log.Info("Force mode — duration set to 0 days");

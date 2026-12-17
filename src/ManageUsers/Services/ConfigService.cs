@@ -6,12 +6,21 @@ using YamlDotNet.Serialization.NamingConventions;
 namespace ManageUsers.Services;
 
 /// <summary>
-/// Reads Inventory.yaml and Sessions.yaml, writes Sessions.yaml updates.
+/// Resolves the run's settings (policy, machine settings, Config.yaml, defaults), reads
+/// Inventory.yaml and Sessions.yaml, and writes Sessions.yaml updates. Each file is
+/// read only when no non-administrator could have written it; see <see cref="FileTrust"/>.
 /// </summary>
 public sealed class ConfigService
 {
     private readonly LogService _log;
-    private readonly string _inventoryPath;
+    private readonly string? _commandLineInventoryPath;
+    private readonly ISettingsSource _policy;
+    private readonly ISettingsSource _machine;
+    private readonly FileTrust _trust;
+    /// <summary>Where Config.yaml is. Replaced in tests.</summary>
+    internal string ConfigPath { get; init; } = AppConstants.ConfigYamlPath;
+
+    private string _inventoryPath = AppConstants.DefaultInventoryYamlPath;
     private static readonly IDeserializer Deserializer = new DeserializerBuilder()
         .WithNamingConvention(NullNamingConvention.Instance)
         .IgnoreUnmatchedProperties()
@@ -21,61 +30,68 @@ public sealed class ConfigService
         .Build();
 
     public ConfigService(LogService log, string? inventoryPath = null)
+        : this(log, inventoryPath, RegistrySettingsSource.Policy(), RegistrySettingsSource.MachineSettings(), FileTrust.Default)
+    {
+    }
+
+    public ConfigService(LogService log, string? inventoryPath, ISettingsSource policy, ISettingsSource machine, FileTrust trust)
     {
         _log = log;
-        _inventoryPath = inventoryPath ?? AppConstants.DefaultInventoryYamlPath;
+        _commandLineInventoryPath = inventoryPath;
+        _policy = policy;
+        _machine = machine;
+        _trust = trust;
     }
 
     public PolicyConfig LoadPolicyConfig()
     {
-        var path = AppConstants.ConfigYamlPath;
-        if (!File.Exists(path))
+        var file = LoadConfigFile();
+        var resolved = SettingsResolver.Resolve(_policy, _machine, file.File, _commandLineInventoryPath);
+        foreach (var note in resolved.Notes)
+            _log.Warning(note);
+        foreach (var name in SettingsResolver.AllSettingNames)
         {
-            _log.Warning($"Config file not found: {path} — using built-in defaults");
-            return GetDefaultPolicyConfig();
+            if (resolved.Sources.TryGetValue(name, out var source) && source != SettingSource.Default)
+                _log.Info($"Setting {name} from {SettingsResolver.Describe(source)}");
         }
 
-        try
-        {
-            var yaml = File.ReadAllText(path);
-            var config = Deserializer.Deserialize<PolicyConfig>(yaml);
-            if (config?.Policies == null || config.Policies.Count == 0)
-            {
-                _log.Warning("Config.yaml has no policies defined — using built-in defaults");
-                var defaults = GetDefaultPolicyConfig();
-                defaults.Exclusions = config?.Exclusions ?? [];
-                defaults.ProtectedSids = config?.ProtectedSids ?? [];
-                defaults.DeleteAdmins = config?.DeleteAdmins ?? false;
-                defaults.DeletableAdmins = config?.DeletableAdmins ?? [];
-                return defaults;
-            }
-            _log.Info($"Loaded {config.Policies.Count} policy rule(s) from Config.yaml");
-            return config;
-        }
-        catch (Exception ex)
-        {
-            // A Config.yaml that exists but cannot be read is not the same as no
-            // Config.yaml. Its exclusions and protected SIDs are unknown, and the
-            // built-in 28-day default would then reap the very accounts the file
-            // was written to protect. Refuse to delete until the file is fixed.
-            _log.Error($"Failed to parse Config.yaml: {ex.Message} — deleting nothing this run (never-delete fallback)");
-            var fallback = GetDefaultPolicyConfig();
-            fallback.DefaultPolicy = new DefaultPolicyRule { DurationDays = -1, Strategy = "login_and_creation" };
-            fallback.Unreadable = true;
-            return fallback;
-        }
+        var config = resolved.Config;
+        config.Unreadable = file.Unreadable;
+        _inventoryPath = resolved.InventoryPath;
+        if (resolved.Sources[SettingsResolver.Policies] == SettingSource.Default)
+            _log.Warning("No policy rules are set — using the built-in default policy");
+        else
+            _log.Info($"Loaded {config.Policies.Count} policy rule(s) from {SettingsResolver.Describe(resolved.Sources[SettingsResolver.Policies])}");
+        return config;
     }
 
-    private static PolicyConfig GetDefaultPolicyConfig() => new()
+    private ConfigFileReader.Result LoadConfigFile()
     {
-        DefaultPolicy = new DefaultPolicyRule { DurationDays = 28, Strategy = "login_and_creation" },
-        EndOfTermDates =
-        [
-            new TermDate { Month = 4, Day = 30 },
-            new TermDate { Month = 8, Day = 31 },
-            new TermDate { Month = 12, Day = 31 }
-        ]
-    };
+        if (_trust.NormalizeOwner(ConfigPath) is { } note)
+            _log.Info(note);
+        var result = ConfigFileReader.Read(_trust, ConfigPath);
+        if (result.Info != null) _log.Info(result.Info);
+        if (result.Warning != null) _log.Warning(result.Warning);
+        return result;
+    }
+
+    /// <summary>
+    /// True when <paramref name="path"/> may be read. Otherwise logs which account could
+    /// have written it and returns false, so the caller carries on without it.
+    /// </summary>
+    private bool IsTrusted(string path, string what)
+    {
+        // A run is SYSTEM (or elevated), so it can hand an administrator's own file to
+        // Administrators before reading it; see FileTrust.
+        if (_trust.NormalizeOwner(path) is { } note)
+            _log.Info(note);
+
+        var reason = _trust.WhyUntrusted(path);
+        if (reason == null) return true;
+        _log.Warning($"Ignoring {what} because a non-administrator could have written it: {reason}. " +
+                     "Replace it as an administrator, or reinstall ManageUsers to reset the folder's permissions.");
+        return false;
+    }
 
     public InventoryData LoadInventory()
     {
@@ -84,6 +100,8 @@ public sealed class ConfigService
             _log.Warning($"Inventory file not found: {_inventoryPath}");
             return new InventoryData();
         }
+        if (!IsTrusted(_inventoryPath, "the inventory file"))
+            return new InventoryData();
 
         var yaml = File.ReadAllText(_inventoryPath);
         return Deserializer.Deserialize<InventoryData>(yaml) ?? new InventoryData();
@@ -97,17 +115,42 @@ public sealed class ConfigService
             _log.Warning($"Sessions file not found: {path} — using defaults");
             return new SessionsData();
         }
+        if (!IsTrusted(path, "Sessions.yaml"))
+            return new SessionsData();
 
         var yaml = File.ReadAllText(path);
         return Deserializer.Deserialize<SessionsData>(yaml) ?? new SessionsData();
     }
 
+    /// <summary>
+    /// Writes Sessions.yaml through a new file moved into place, so the result is owned by
+    /// this process and inherits the folder's ACL, and a link left at the path is replaced
+    /// rather than written through. Skipped when the folder itself is not trusted.
+    /// </summary>
     public void SaveSessions(SessionsData data)
     {
         var path = AppConstants.SessionsYamlPath;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var yaml = Serializer.Serialize(data);
-        File.WriteAllText(path, yaml);
+        var dir = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(dir);
+        var reason = _trust.WhyUntrusted(dir);
+        if (reason != null)
+        {
+            _log.Warning($"Not saving Sessions.yaml because a non-administrator could change its folder: {reason}");
+            return;
+        }
+
+        var temp = Path.Combine(dir, $".Sessions.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+            using (var writer = new StreamWriter(stream))
+                writer.Write(Serializer.Serialize(data));
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
     }
 
     /// <summary>
@@ -146,7 +189,7 @@ public sealed class ConfigService
     }
 
     /// <summary>
-    /// Returns the set of SIDs from Config.yaml <c>protected_sids:</c>. Entries that
+    /// Returns the SIDs from the ProtectedSids setting. Entries that
     /// are not SID strings are dropped with a warning rather than failing the run:
     /// a malformed entry cannot protect anything, and dropping it leaves every
     /// well-formed entry in force.
