@@ -40,17 +40,42 @@ public sealed class ProtectionTests : IDisposable
     }
 
     [Fact]
-    public void ConfigThatDoesNotParseIsUnreadable()
+    public void ConfigThatDoesNotParseIsUnusable()
     {
-        Assert.True(Load("exclusions: [unclosed").Unreadable);
+        Assert.True(Load("exclusions: [unclosed").Unusable);
     }
 
     [Fact]
-    public void ConfigThatParsesIsReadable()
+    public void FilesANonAdministratorCouldHaveWrittenStopDeletions()
+    {
+        var config = Path.Combine(_dir.FullName, "Config.yaml");
+        var sessions = Path.Combine(_dir.FullName, "Sessions.yaml");
+        File.WriteAllText(config, "exclusions: [svc-backup]");
+        File.WriteAllText(sessions, "Exclusions: [svc-backup]");
+        var empty = DictionarySettingsSource.Empty;
+        var service = new ConfigService(_log, null, empty, empty, new FileTrust([])) { ConfigPath = config, SessionsPath = sessions };
+
+        Assert.True(service.LoadPolicyConfig().Unusable);
+        Assert.True(service.LoadSessions().Unusable);
+    }
+
+    [Fact]
+    public void MissingFilesAreNotUnusable()
+    {
+        var empty = DictionarySettingsSource.Empty;
+        var missing = Path.Combine(_dir.FullName, "missing.yaml");
+        var service = new ConfigService(_log, null, empty, empty, new FileTrust([])) { ConfigPath = missing, SessionsPath = missing };
+
+        Assert.False(service.LoadPolicyConfig().Unusable);
+        Assert.False(service.LoadSessions().Unusable);
+    }
+
+    [Fact]
+    public void ConfigThatParsesIsUsable()
     {
         var config = Load("protected_sids: [S-1-12-1-1-2-3-4]");
 
-        Assert.False(config.Unreadable);
+        Assert.False(config.Unusable);
         Assert.Equal(["S-1-12-1-1-2-3-4"], config.ProtectedSids);
     }
 
@@ -77,11 +102,11 @@ public sealed class ProtectionTests : IDisposable
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public void UnreadableConfigDeletesNothingEvenWithForceOrAtEndOfTerm(bool force, bool endOfTerm)
+    public void UnusableConfigDeletesNothingEvenWithForceOrAtEndOfTerm(bool force, bool endOfTerm)
     {
         var config = new PolicyConfig
         {
-            Unreadable = true,
+            Unusable = true,
             Policies = [new PolicyRule { Name = "All", Match = new MatchCriteria { Usage = "." }, DurationDays = 0, ForceAtEndOfTerm = true }]
         };
 

@@ -127,7 +127,7 @@ manageusers runs as SYSTEM, so it reads `Config.yaml`, `Sessions.yaml` and the i
 - the file grants another account the right to write, delete or re-permission it;
 - or the file is owned by an individual account in a folder where non-administrators can create files.
 
-A file an administrator saved under their own account is trusted in a locked folder, where only administrators can create files, and the run hands it to Administrators before reading it. A refused file is treated as absent.
+A file an administrator saved under their own account is trusted in a locked folder, where only administrators can create files, and the run hands it to Administrators before reading it. When Config.yaml or Sessions.yaml is refused, the run deletes nothing, because the accounts it protects are unknown. A refused inventory file is treated as absent.
 
 The installer gives `C:\ProgramData\Management\ManageUsers` an explicit ACL: Administrators and SYSTEM full control, Users read, not inherited from ProgramData. The first time it locks the folder, any entry whose owner it cannot show to be an administrator moves to a `Quarantine-<timestamp>` folder inside it, for an administrator to review.
 
@@ -169,7 +169,7 @@ protected_sids:
 
 An Entra ID account signs in with an `S-1-12-1-` SID built from its object id: the id's 16 bytes, in .NET `Guid.ToByteArray()` order, read as four little-endian 32-bit unsigned integers. A domain account uses its domain SID (`onPremisesSecurityIdentifier` in Microsoft Graph for a synced user). Entries that are not SID strings are ignored with a warning. Clients older than this key ignore it.
 
-If Config.yaml exists but cannot be parsed, ManageUsers deletes nothing that run, even with `--force`. It also leaves deferred deletions for a later run and skips corrupt-profile remediation, rather than falling back to the built-in 28-day default.
+If Config.yaml exists but cannot be parsed, or Config.yaml or Sessions.yaml is refused (see [File permissions](#file-permissions)), ManageUsers deletes nothing that run, even with `--force`. It also leaves deferred deletions for a later run and skips corrupt-profile remediation, rather than falling back to the built-in 28-day default.
 
 ### Sessions
 `C:\ProgramData\Management\ManageUsers\Sessions.yaml` — machine-specific exclusions and deferred state:

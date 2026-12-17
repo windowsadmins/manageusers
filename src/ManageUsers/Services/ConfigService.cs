@@ -17,8 +17,10 @@ public sealed class ConfigService
     private readonly ISettingsSource _policy;
     private readonly ISettingsSource _machine;
     private readonly FileTrust _trust;
-    /// <summary>Where Config.yaml is. Replaced in tests.</summary>
+
+    /// <summary>Where the two settings files are. Replaced in tests.</summary>
     internal string ConfigPath { get; init; } = AppConstants.ConfigYamlPath;
+    internal string SessionsPath { get; init; } = AppConstants.SessionsYamlPath;
 
     private string _inventoryPath = AppConstants.DefaultInventoryYamlPath;
     private static readonly IDeserializer Deserializer = new DeserializerBuilder()
@@ -56,7 +58,7 @@ public sealed class ConfigService
         }
 
         var config = resolved.Config;
-        config.Unreadable = file.Unreadable;
+        config.Unusable = file.Unusable;
         _inventoryPath = resolved.InventoryPath;
         if (resolved.Sources[SettingsResolver.Policies] == SettingSource.Default)
             _log.Warning("No policy rules are set — using the built-in default policy");
@@ -109,14 +111,14 @@ public sealed class ConfigService
 
     public SessionsData LoadSessions()
     {
-        var path = AppConstants.SessionsYamlPath;
+        var path = SessionsPath;
         if (!File.Exists(path))
         {
             _log.Warning($"Sessions file not found: {path} — using defaults");
             return new SessionsData();
         }
         if (!IsTrusted(path, "Sessions.yaml"))
-            return new SessionsData();
+            return new SessionsData { Unusable = true };
 
         var yaml = File.ReadAllText(path);
         return Deserializer.Deserialize<SessionsData>(yaml) ?? new SessionsData();
@@ -129,7 +131,7 @@ public sealed class ConfigService
     /// </summary>
     public void SaveSessions(SessionsData data)
     {
-        var path = AppConstants.SessionsYamlPath;
+        var path = SessionsPath;
         var dir = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(dir);
         var reason = _trust.WhyUntrusted(dir);

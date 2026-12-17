@@ -58,6 +58,8 @@ public sealed class ManageUsersEngine
         {
             // Load configuration
             var sessions = _config.LoadSessions();
+            if (sessions.Unusable)
+                _policyConfig.Unusable = true;
             var inventory = _config.LoadInventory();
             var exclusions = _config.GetEffectiveExclusions(sessions, _policyConfig.Exclusions);
             var protectedSids = _config.GetProtectedSids(_policyConfig.ProtectedSids);
@@ -80,8 +82,8 @@ public sealed class ManageUsersEngine
             _log.Info($"Inventory: area={inventory.Area}, location={inventory.Location}, usage={inventory.Usage}");
 
             // Process deferred deletions from previous runs
-            if (_policyConfig.Unreadable)
-                _log.Warning("Config.yaml is unreadable — leaving deferred deletions for a later run");
+            if (_policyConfig.Unusable)
+                _log.Warning("Config.yaml or Sessions.yaml could not be used — leaving deferred deletions for a later run");
             else
                 _delete.ProcessDeferredDeletions(sessions, exclusions, protectedSids);
 
@@ -162,11 +164,11 @@ public sealed class ManageUsersEngine
             // ProfileList entries, folders missing NTUSER.DAT). These break the next
             // logon for that SID, so they bypass retention policy. Runs after the
             // stale-profile pass so freshly removed profiles aren't re-evaluated.
-            var corruptProfiles = _policyConfig.Unreadable
+            var corruptProfiles = _policyConfig.Unusable
                 ? []
                 : _enum.GetCorruptProfiles(exclusions, protectedSids);
-            if (_policyConfig.Unreadable)
-                _log.Warning("Config.yaml is unreadable — skipping corrupt-profile remediation this run");
+            if (_policyConfig.Unusable)
+                _log.Warning("Config.yaml or Sessions.yaml could not be used — skipping corrupt-profile remediation this run");
             if (corruptProfiles.Count > 0)
             {
                 _log.Info($"Found {corruptProfiles.Count} corrupt profile(s) to remediate");

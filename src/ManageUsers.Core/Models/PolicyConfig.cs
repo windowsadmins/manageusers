@@ -67,13 +67,14 @@ public sealed class PolicyConfig
     public List<TermDate> EndOfTermDates { get; set; } = [];
 
     /// <summary>
-    /// Set when Config.yaml exists but could not be parsed. The run then deletes
+    /// Set when Config.yaml or Sessions.yaml exists but could not be used, because it does
+    /// not parse or a non-administrator could have written it. The run then deletes
     /// nothing, whatever the other settings or --force say, and skips deferred deletions
     /// and corrupt-profile remediation, because the exclusions and protected SIDs it
     /// would have honoured are unknown.
     /// </summary>
     [YamlIgnore]
-    public bool Unreadable { get; set; }
+    public bool Unusable { get; set; }
 }
 
 /// <summary>

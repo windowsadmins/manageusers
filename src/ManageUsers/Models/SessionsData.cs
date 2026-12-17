@@ -12,4 +12,8 @@ public sealed class SessionsData
 
     [YamlMember(Alias = "DeferredDeletes")]
     public List<string> DeferredDeletes { get; set; } = [];
+
+    /// <summary>Set when the file is there but a non-administrator could have written it.</summary>
+    [YamlIgnore]
+    public bool Unusable { get; set; }
 }

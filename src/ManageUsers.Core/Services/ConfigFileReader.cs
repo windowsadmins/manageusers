@@ -5,9 +5,9 @@ using YamlDotNet.Serialization.NamingConventions;
 namespace ManageUsers.Services;
 
 /// <summary>
-/// Reads Config.yaml the way a run does: missing or untrusted means "no file", and a file
-/// that cannot be parsed is also flagged, because a run then deletes nothing. The message
-/// says which. Shared so the app shows exactly what a run uses.
+/// Reads Config.yaml the way a run does: missing means "no file". A file
+/// that is there but untrusted or unparsable is also flagged, because what it protects is
+/// unknown and a run then deletes nothing. The message says which. Shared so the app shows exactly what a run uses.
 /// </summary>
 public static class ConfigFileReader
 {
@@ -16,8 +16,8 @@ public static class ConfigFileReader
         .IgnoreUnmatchedProperties()
         .Build();
 
-    /// <param name="Unreadable">The file is there and trusted, but its contents could not be read.</param>
-    public sealed record Result(ConfigFile? File, string? Info, string? Warning, bool Unreadable = false);
+    /// <param name="Unusable">The file is there, but it is untrusted or does not parse.</param>
+    public sealed record Result(ConfigFile? File, string? Info, string? Warning, bool Unusable = false);
 
     public static Result Read(FileTrust trust, string? path = null)
     {
@@ -29,7 +29,7 @@ public static class ConfigFileReader
         if (reason != null)
             return new Result(null, null,
                 $"Ignoring Config.yaml because a non-administrator could have written it: {reason}. " +
-                "Replace it as an administrator, or reinstall ManageUsers to reset the folder's permissions.");
+                "Replace it as an administrator, or reinstall ManageUsers to reset the folder's permissions. Nothing is deleted until then.", Unusable: true);
 
         try
         {
@@ -37,7 +37,7 @@ public static class ConfigFileReader
         }
         catch (Exception ex)
         {
-            return new Result(null, null, $"Failed to parse Config.yaml: {ex.Message} — nothing is deleted until it is fixed", Unreadable: true);
+            return new Result(null, null, $"Failed to parse Config.yaml: {ex.Message} — nothing is deleted until it is fixed", Unusable: true);
         }
     }
 }
