@@ -11,6 +11,9 @@ public sealed class ConfigFile
     [YamlMember(Alias = "exclusions")]
     public List<string>? Exclusions { get; set; }
 
+    [YamlMember(Alias = "protected_sids")]
+    public List<string>? ProtectedSids { get; set; }
+
     [YamlMember(Alias = "delete_admins")]
     public bool? DeleteAdmins { get; set; }
 

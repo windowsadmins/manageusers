@@ -29,23 +29,25 @@ public sealed class HiddenUsersTests : IDisposable
     [Fact]
     public void SimulationWritesNothingAndLogsWhatItWouldHide()
     {
-        Service(simulate: true).UpdateHiddenUsers(["svc-backup", "Guest"]);
+        Service(simulate: true).UpdateHiddenUsers(["svc-backup", "Guest", "jsmith"], ["svc-backup", "Guest"]);
 
         Assert.Null(Registry.CurrentUser.OpenSubKey(_keyPath));
         _log.Dispose();
         var log = File.ReadAllText(Path.Combine(_logs.FullName, "manageusers.log"));
         Assert.Contains("SIMULATE: would hide svc-backup from the sign-in screen", log);
         Assert.DoesNotContain("would hide Guest", log);
+        Assert.DoesNotContain("would hide jsmith", log);
     }
 
     [Fact]
     public void LiveRunHidesExcludedAccounts()
     {
-        Service(simulate: false).UpdateHiddenUsers(["svc-backup", "Guest"]);
+        Service(simulate: false).UpdateHiddenUsers(["svc-backup", "Guest", "jsmith"], ["svc-backup", "Guest"]);
 
         using var key = Registry.CurrentUser.OpenSubKey(_keyPath);
         Assert.NotNull(key);
         Assert.Equal(0, key.GetValue("svc-backup"));
         Assert.Null(key.GetValue("Guest"));
+        Assert.Null(key.GetValue("jsmith"));
     }
 }

@@ -34,7 +34,8 @@ public sealed class ResolvedSettings
 /// </summary>
 /// <remarks>
 /// Registry values, by name:
-///   Exclusions, DeletableAdmins       REG_MULTI_SZ, or REG_SZ separated by ; , or newlines
+///   Exclusions, ProtectedSids,
+///   DeletableAdmins                   REG_MULTI_SZ, or REG_SZ separated by ; , or newlines
 ///   DeleteAdmins                      REG_DWORD 0/1, or REG_SZ true/false
 ///   Policies                          REG_SZ or REG_MULTI_SZ holding the YAML (or JSON)
 ///                                     list that Config.yaml's policies: key holds
@@ -47,6 +48,7 @@ public sealed class ResolvedSettings
 public static class SettingsResolver
 {
     public const string Exclusions = "Exclusions";
+    public const string ProtectedSids = "ProtectedSids";
     public const string DeleteAdmins = "DeleteAdmins";
     public const string DeletableAdmins = "DeletableAdmins";
     public const string Policies = "Policies";
@@ -59,7 +61,7 @@ public static class SettingsResolver
     /// <summary>Every setting the tool reads; each one can be set by policy.</summary>
     public static IReadOnlyList<string> AllSettingNames { get; } =
     [
-        Exclusions, DeleteAdmins, DeletableAdmins, Policies, DefaultPolicyDurationDays,
+        Exclusions, ProtectedSids, DeleteAdmins, DeletableAdmins, Policies, DefaultPolicyDurationDays,
         DefaultPolicyStrategy, DefaultPolicyForceAtEndOfTerm, EndOfTermDates, InventoryPath
     ];
 
@@ -115,6 +117,7 @@ public static class SettingsResolver
 
         var config = result.Config;
         config.Exclusions = Pick(Exclusions, ParseList, file?.Exclusions, [], "a list of account names");
+        config.ProtectedSids = Pick(ProtectedSids, ParseList, file?.ProtectedSids, [], "a list of SIDs");
         config.DeleteAdmins = PickValue(DeleteAdmins, ParseBool, file?.DeleteAdmins, false, "0/1 or true/false");
         config.DeletableAdmins = Pick(DeletableAdmins, ParseList, file?.DeletableAdmins, [], "a list of account names");
         config.Policies = Pick(Policies, ParsePolicies, file?.Policies, [], "a YAML or JSON list of policy rules");

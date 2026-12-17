@@ -91,6 +91,7 @@ Both registry keys are read in the 64-bit view. Every setting can be set by poli
 | Registry value | Type | Config.yaml key |
 |---|---|---|
 | `Exclusions` | REG_MULTI_SZ, or REG_SZ separated by `;` `,` or newlines | `exclusions` |
+| `ProtectedSids` | REG_MULTI_SZ, or separated REG_SZ | `protected_sids` |
 | `DeleteAdmins` | REG_DWORD 0/1, or REG_SZ `true`/`false` | `delete_admins` |
 | `DeletableAdmins` | REG_MULTI_SZ, or separated REG_SZ | `deletable_admins` |
 | `Policies` | REG_SZ or REG_MULTI_SZ holding the YAML or JSON rule list | `policies` |
@@ -115,7 +116,7 @@ Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\ManageUsers' -Name Policies -Val
 
 For Group Policy, copy `ManageUsers.admx` to `C:\Windows\PolicyDefinitions` (or the central store) and `ManageUsers.adml` to its `en-US` folder. For Intune, import both under **Devices > Configuration > Import ADMX**.
 
-List settings (`Exclusions`, `DeletableAdmins`, `EndOfTermDates`, `Policies`) are written as REG_MULTI_SZ, one entry per line; `Policies` takes YAML lines, or the whole JSON list on one line. Disabling a policy removes its value, so machine settings and Config.yaml apply again, except the two on/off policies (`DeleteAdmins`, `DefaultPolicyForceAtEndOfTerm`), which write 0.
+List settings (`Exclusions`, `ProtectedSids`, `DeletableAdmins`, `EndOfTermDates`, `Policies`) are written as REG_MULTI_SZ, one entry per line; `Policies` takes YAML lines, or the whole JSON list on one line. Disabling a policy removes its value, so machine settings and Config.yaml apply again, except the two on/off policies (`DeleteAdmins`, `DefaultPolicyForceAtEndOfTerm`), which write 0.
 
 ### File permissions
 
@@ -126,7 +127,7 @@ manageusers runs as SYSTEM, so it reads `Config.yaml`, `Sessions.yaml` and the i
 - the file grants another account the right to write, delete or re-permission it;
 - or the file is owned by an individual account in a folder where non-administrators can create files.
 
-A file an administrator saved under their own account is trusted in a locked folder, where only administrators can create files, and the run hands it to Administrators before reading it. A refused file is treated as absent.
+A file an administrator saved under their own account is trusted in a locked folder, where only administrators can create files, and the run hands it to Administrators before reading it. When Config.yaml or Sessions.yaml is refused, the run deletes nothing, because the accounts it protects are unknown. A refused inventory file is treated as absent.
 
 The installer gives `C:\ProgramData\Management\ManageUsers` an explicit ACL: Administrators and SYSTEM full control, Users read, not inherited from ProgramData. The first time it locks the folder, any entry whose owner it cannot show to be an administrator moves to a `Quarantine-<timestamp>` folder inside it, for an administrator to review.
 
@@ -153,6 +154,22 @@ Exclusions are merged from three sources (all case-insensitive):
 3. **Sessions.yaml `Exclusions:`** — machine-specific overrides, editable locally
 
 The currently logged-in console user is also excluded automatically.
+
+Exclusions match by name, and for a directory (Entra ID or domain) account the only name ManageUsers sees is the profile folder, so an exclusion for `jsmith` does not cover a second profile for the same person named `jsmith.CONTOSO` or `jsmith.000`. Only exclusions that exist as local accounts are hidden from the sign-in screen.
+
+### Protected SIDs
+
+The `ProtectedSids` setting (policy, machine settings or Config.yaml `protected_sids:`) lists security identifiers whose profiles and accounts are never deleted, whatever the profile folder is called — including under `--force` and end-of-term force deletion. Use it for people who must never lose a profile, for example a generated list of staff drawn from a directory group:
+
+```yaml
+protected_sids:
+  - S-1-12-1-1111111111-2222222222-3333333333-4444444444
+  - S-1-5-21-1111111111-2222222222-3333333333-1001
+```
+
+An Entra ID account signs in with an `S-1-12-1-` SID built from its object id: the id's 16 bytes, in .NET `Guid.ToByteArray()` order, read as four little-endian 32-bit unsigned integers. A domain account uses its domain SID (`onPremisesSecurityIdentifier` in Microsoft Graph for a synced user). Entries that are not SID strings are ignored with a warning. Clients older than this key ignore it.
+
+If Config.yaml exists but cannot be parsed, or Config.yaml or Sessions.yaml is refused (see [File permissions](#file-permissions)), ManageUsers deletes nothing that run, even with `--force`. It also leaves deferred deletions for a later run and skips corrupt-profile remediation, rather than falling back to the built-in 28-day default.
 
 ### Sessions
 `C:\ProgramData\Management\ManageUsers\Sessions.yaml` — machine-specific exclusions and deferred state:

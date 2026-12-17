@@ -58,8 +58,11 @@ public sealed class ManageUsersEngine
         {
             // Load configuration
             var sessions = _config.LoadSessions();
+            if (sessions.Unusable)
+                _policyConfig.Unusable = true;
             var inventory = _config.LoadInventory();
             var exclusions = _config.GetEffectiveExclusions(sessions, _policyConfig.Exclusions);
+            var protectedSids = _config.GetProtectedSids(_policyConfig.ProtectedSids);
             var protectAdmins = !_policyConfig.DeleteAdmins;
 
             // Specific admin accounts an operator has opted in to deleting while the
@@ -72,16 +75,20 @@ public sealed class ManageUsersEngine
             }
 
             _log.Info($"Exclusions loaded: {exclusions.Count} users");
+            _log.Info($"Protected SIDs loaded: {protectedSids.Count}");
             _log.Info($"Administrator protection: {(protectAdmins ? "ENABLED — local admins are never deleted (delete_admins: false)" : "DISABLED — admins are eligible for deletion (delete_admins: true)")}");
             if (protectAdmins && deletableAdmins.Count > 0)
                 _log.Info($"Admins explicitly opted in to deletion (deletable_admins): {string.Join(", ", deletableAdmins)}");
             _log.Info($"Inventory: area={inventory.Area}, location={inventory.Location}, usage={inventory.Usage}");
 
             // Process deferred deletions from previous runs
-            _delete.ProcessDeferredDeletions(sessions);
+            if (_policyConfig.Unusable)
+                _log.Warning("Config.yaml or Sessions.yaml could not be used — leaving deferred deletions for a later run");
+            else
+                _delete.ProcessDeferredDeletions(sessions, exclusions, protectedSids);
 
             // Gather user session data
-            var users = _enum.GetUserSessions(exclusions, protectAdmins, deletableAdmins);
+            var users = _enum.GetUserSessions(exclusions, protectedSids, protectAdmins, deletableAdmins);
             _log.Info($"Found {users.Count} non-excluded user(s) to evaluate");
 
             // Repair user states
@@ -116,7 +123,7 @@ public sealed class ManageUsersEngine
             // deleted here unconditionally, which meant a device set to duration_days:
             // -1 still lost accounts, and a shared-lab account created that afternoon
             // was reaped at 03:00 before anyone could log in and give it a profile.
-            var orphanCandidates = _enum.FindOrphanedUsers(exclusions, protectAdmins, deletableAdmins);
+            var orphanCandidates = _enum.FindOrphanedUsers(exclusions, protectedSids, protectAdmins, deletableAdmins);
             if (orphanCandidates.Count > 0)
             {
                 _log.Info($"Found {orphanCandidates.Count} orphan candidate(s) with no profile");
@@ -139,7 +146,7 @@ public sealed class ManageUsersEngine
             }
 
             // Clean up stale Entra/cached profiles (no local account)
-            var staleProfiles = _enum.GetStaleProfiles(exclusions);
+            var staleProfiles = _enum.GetStaleProfiles(exclusions, protectedSids);
             if (staleProfiles.Count > 0)
             {
                 _log.Info($"Found {staleProfiles.Count} stale profile(s) with no local account");
@@ -157,7 +164,11 @@ public sealed class ManageUsersEngine
             // ProfileList entries, folders missing NTUSER.DAT). These break the next
             // logon for that SID, so they bypass retention policy. Runs after the
             // stale-profile pass so freshly removed profiles aren't re-evaluated.
-            var corruptProfiles = _enum.GetCorruptProfiles(exclusions);
+            var corruptProfiles = _policyConfig.Unusable
+                ? []
+                : _enum.GetCorruptProfiles(exclusions, protectedSids);
+            if (_policyConfig.Unusable)
+                _log.Warning("Config.yaml or Sessions.yaml could not be used — skipping corrupt-profile remediation this run");
             if (corruptProfiles.Count > 0)
             {
                 _log.Info($"Found {corruptProfiles.Count} corrupt profile(s) to remediate");
@@ -180,7 +191,7 @@ public sealed class ManageUsersEngine
             _perUserTasks.SweepOrphaned();
 
             // Update hidden users on login screen
-            _repair.UpdateHiddenUsers(exclusions);
+            _repair.UpdateHiddenUsers(exclusions, _enum.GetLocalAccountNames());
 
             if (_simulate)
                 PlanWriter.Write(_log, _delete.Planned);

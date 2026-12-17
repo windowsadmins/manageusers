@@ -109,7 +109,7 @@ public sealed class UserDeletionService
         return true;
     }
 
-    public void ProcessDeferredDeletions(SessionsData sessions)
+    public void ProcessDeferredDeletions(SessionsData sessions, HashSet<string> exclusions, HashSet<string> protectedSids)
     {
         if (sessions.DeferredDeletes.Count == 0)
             return;
@@ -119,9 +119,20 @@ public sealed class UserDeletionService
 
         foreach (var user in toProcess)
         {
+            // First, because whoever is at the console also counts as excluded for this run.
             if (IsUserAtConsole(user))
             {
                 _log.Info($"Deferred user {user} still at console — skipping");
+                continue;
+            }
+
+            // A deferral was decided on an earlier run. If the account has been
+            // excluded or protected since, that wins and the deferral is dropped.
+            if (exclusions.Contains(user) || (UserEnumerationService.ResolveSid(user) is { } sid && protectedSids.Contains(sid)))
+            {
+                _log.Info($"Deferred user {user} is now excluded or protected — dropping the deferred deletion");
+                if (!_simulate)
+                    ClearDeferred(user, sessions);
                 continue;
             }
 

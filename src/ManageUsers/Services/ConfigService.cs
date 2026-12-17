@@ -17,6 +17,11 @@ public sealed class ConfigService
     private readonly ISettingsSource _policy;
     private readonly ISettingsSource _machine;
     private readonly FileTrust _trust;
+
+    /// <summary>Where the two settings files are. Replaced in tests.</summary>
+    internal string ConfigPath { get; init; } = AppConstants.ConfigYamlPath;
+    internal string SessionsPath { get; init; } = AppConstants.SessionsYamlPath;
+
     private string _inventoryPath = AppConstants.DefaultInventoryYamlPath;
     private static readonly IDeserializer Deserializer = new DeserializerBuilder()
         .WithNamingConvention(NullNamingConvention.Instance)
@@ -42,7 +47,8 @@ public sealed class ConfigService
 
     public PolicyConfig LoadPolicyConfig()
     {
-        var resolved = SettingsResolver.Resolve(_policy, _machine, LoadConfigFile(), _commandLineInventoryPath);
+        var file = LoadConfigFile();
+        var resolved = SettingsResolver.Resolve(_policy, _machine, file.File, _commandLineInventoryPath);
         foreach (var note in resolved.Notes)
             _log.Warning(note);
         foreach (var name in SettingsResolver.AllSettingNames)
@@ -52,6 +58,7 @@ public sealed class ConfigService
         }
 
         var config = resolved.Config;
+        config.Unusable = file.Unusable;
         _inventoryPath = resolved.InventoryPath;
         if (resolved.Sources[SettingsResolver.Policies] == SettingSource.Default)
             _log.Warning("No policy rules are set — using the built-in default policy");
@@ -60,14 +67,14 @@ public sealed class ConfigService
         return config;
     }
 
-    private ConfigFile? LoadConfigFile()
+    private ConfigFileReader.Result LoadConfigFile()
     {
-        if (_trust.NormalizeOwner(AppConstants.ConfigYamlPath) is { } note)
+        if (_trust.NormalizeOwner(ConfigPath) is { } note)
             _log.Info(note);
-        var result = ConfigFileReader.Read(_trust);
+        var result = ConfigFileReader.Read(_trust, ConfigPath);
         if (result.Info != null) _log.Info(result.Info);
         if (result.Warning != null) _log.Warning(result.Warning);
-        return result.File;
+        return result;
     }
 
     /// <summary>
@@ -104,14 +111,14 @@ public sealed class ConfigService
 
     public SessionsData LoadSessions()
     {
-        var path = AppConstants.SessionsYamlPath;
+        var path = SessionsPath;
         if (!File.Exists(path))
         {
             _log.Warning($"Sessions file not found: {path} — using defaults");
             return new SessionsData();
         }
         if (!IsTrusted(path, "Sessions.yaml"))
-            return new SessionsData();
+            return new SessionsData { Unusable = true };
 
         var yaml = File.ReadAllText(path);
         return Deserializer.Deserialize<SessionsData>(yaml) ?? new SessionsData();
@@ -124,7 +131,7 @@ public sealed class ConfigService
     /// </summary>
     public void SaveSessions(SessionsData data)
     {
-        var path = AppConstants.SessionsYamlPath;
+        var path = SessionsPath;
         var dir = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(dir);
         var reason = _trust.WhyUntrusted(dir);
@@ -181,6 +188,36 @@ public sealed class ConfigService
         }
 
         return exclusions;
+    }
+
+    /// <summary>
+    /// Returns the SIDs from the ProtectedSids setting. Entries that
+    /// are not SID strings are dropped with a warning rather than failing the run:
+    /// a malformed entry cannot protect anything, and dropping it leaves every
+    /// well-formed entry in force.
+    /// </summary>
+    public HashSet<string> GetProtectedSids(List<string>? configSids)
+    {
+        var sids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (configSids == null) return sids;
+
+        var rejected = 0;
+        foreach (var entry in configSids)
+        {
+            var sid = entry?.Trim();
+            if (string.IsNullOrEmpty(sid)) continue;
+            if (!sid.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase))
+            {
+                rejected++;
+                continue;
+            }
+            sids.Add(sid);
+        }
+
+        if (rejected > 0)
+            _log.Warning($"Ignored {rejected} protected_sids entr{(rejected == 1 ? "y" : "ies")} that are not SID strings");
+
+        return sids;
     }
 
     private static string? GetConsoleUser()

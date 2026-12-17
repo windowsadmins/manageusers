@@ -54,14 +54,21 @@ public sealed class RepairService
     /// Hide excluded service/system accounts from the Windows login screen.
     /// Sets SpecialAccounts\UserList registry entries.
     /// </summary>
-    public void UpdateHiddenUsers(HashSet<string> exclusions)
+    /// <remarks>
+    /// Only names that exist as local accounts are written. UserList hides local
+    /// accounts; a value for a name with no local account does nothing except sit
+    /// in the registry. The exclusion list can carry directory users -- a
+    /// generated list of staff to protect runs to thousands of names -- and none of
+    /// those should become registry values on every device.
+    /// </remarks>
+    public void UpdateHiddenUsers(HashSet<string> exclusions, HashSet<string> localAccounts)
     {
         var regPath = UserListPath;
 
         // A simulation changes nothing: report what would be hidden and stop.
         if (_simulate)
         {
-            foreach (var user in exclusions.Where(u => !IsBuiltIn(u)))
+            foreach (var user in exclusions.Where(u => !IsBuiltIn(u) && localAccounts.Contains(u)))
                 _log.Info($"SIMULATE: would hide {user} from the sign-in screen");
             return;
         }
@@ -75,15 +82,17 @@ public sealed class RepairService
                 return;
             }
 
+            var written = 0;
             foreach (var user in exclusions)
             {
-                if (IsBuiltIn(user))
+                if (IsBuiltIn(user) || !localAccounts.Contains(user))
                     continue;
 
                 key.SetValue(user, 0, Microsoft.Win32.RegistryValueKind.DWord);
+                written++;
             }
 
-            _log.Info($"Updated hidden users list ({exclusions.Count} entries)");
+            _log.Info($"Updated hidden users list ({written} local account(s) of {exclusions.Count} exclusions)");
         }
         catch (Exception ex)
         {

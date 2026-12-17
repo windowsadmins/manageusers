@@ -53,6 +53,7 @@ public class SettingsResolverTests
         var values = new Dictionary<string, object>
         {
             ["Exclusions"] = new[] { "svc-a" },
+            ["ProtectedSids"] = new[] { "S-1-12-1-1-2-3-4" },
             ["DeleteAdmins"] = 1,
             ["DeletableAdmins"] = "old-admin",
             ["Policies"] = "- name: Lab\n  match:\n    usage: ^Shared$\n  duration_days: 3\n  strategy: creation",
@@ -75,6 +76,7 @@ public class SettingsResolverTests
         var config = result.Config;
         Assert.Equal(["svc-a"], config.Exclusions);
         Assert.True(config.DeleteAdmins);
+        Assert.Equal(["S-1-12-1-1-2-3-4"], config.ProtectedSids);
         Assert.Equal(["old-admin"], config.DeletableAdmins);
         var rule = Assert.Single(config.Policies);
         Assert.Equal("Lab", rule.Name);

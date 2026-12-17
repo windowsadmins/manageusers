@@ -23,6 +23,19 @@ public sealed class PolicyService
     /// </summary>
     public DeletionPolicy Calculate(InventoryData inventory, bool isEndOfTerm, bool forceMode)
     {
+        // Config.yaml or Sessions.yaml exists but could not be used, so the accounts it
+        // protects are unknown. Nothing is deleted, and --force does not override that.
+        if (_config.Unusable)
+        {
+            _log.Error("Config.yaml or Sessions.yaml could not be used — deleting nothing this run");
+            return new DeletionPolicy
+            {
+                DurationDays = -1,
+                Strategy = DeletionStrategy.LoginAndCreation,
+                ForceTermDeletion = false
+            };
+        }
+
         if (forceMode)
         {
             _log.Info("Force mode — duration set to 0 days");

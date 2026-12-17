@@ -35,6 +35,15 @@ Disabled or Not Configured: the value is removed, and machine settings, then Con
 Registry: HKLM\SOFTWARE\Policies\ManageUsers\Exclusions (REG_MULTI_SZ)
 Config.yaml key: exclusions</string>
 
+      <string id="ProtectedSids">People never deleted, by SID</string>
+      <string id="ProtectedSids_Help">Security identifiers whose accounts and profiles are never deleted, one per line, whatever the profile folder is called. This covers a person's second profile, such as jsmith.CONTOSO or jsmith.000, which a name in "Accounts never deleted" does not match. It also holds under --force and end-of-term deletion.
+
+Enabled: this list replaces the one from machine settings and Config.yaml. An empty list clears it. Entries that are not SIDs are ignored and logged.
+Disabled or Not Configured: the value is removed, and machine settings, then Config.yaml, apply.
+
+Registry: HKLM\SOFTWARE\Policies\ManageUsers\ProtectedSids (REG_MULTI_SZ)
+Config.yaml key: protected_sids</string>
+
       <string id="DeleteAdmins">Allow deleting administrator accounts</string>
       <string id="DeleteAdmins_Help">Controls whether local accounts in the Administrators group can be deleted.
 
@@ -124,6 +133,9 @@ Config.yaml key: policies</string>
     <presentationTable>
       <presentation id="Exclusions">
         <multiTextBox refId="Exclusions_Value">Account names, one per line:</multiTextBox>
+      </presentation>
+      <presentation id="ProtectedSids">
+        <multiTextBox refId="ProtectedSids_Value">SIDs, one per line:</multiTextBox>
       </presentation>
       <presentation id="DeletableAdmins">
         <multiTextBox refId="DeletableAdmins_Value">Administrator account names, one per line:</multiTextBox>

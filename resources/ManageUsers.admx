@@ -66,6 +66,19 @@
       </elements>
     </policy>
 
+    <policy name="ProtectedSids"
+            class="Machine"
+            displayName="$(string.ProtectedSids)"
+            explainText="$(string.ProtectedSids_Help)"
+            key="SOFTWARE\Policies\ManageUsers"
+            presentation="$(presentation.ProtectedSids)">
+      <parentCategory ref="NeverDelete" />
+      <supportedOn ref="SUPPORTED_ManageUsers" />
+      <elements>
+        <multiText id="ProtectedSids_Value" valueName="ProtectedSids" maxLength="256" />
+      </elements>
+    </policy>
+
     <policy name="DeleteAdmins"
             class="Machine"
             displayName="$(string.DeleteAdmins)"
