@@ -84,6 +84,9 @@ public static class AppConstants
         "DefaultAccount",
         "Guest",
         "WDAGUtilityAccount",
-        "defaultuser0"
+        "defaultuser0",
+        // Management service account. It must survive a missing or stale config,
+        // delete_admins, and removal from the Administrators group.
+        "winadmins"
     };
 }
