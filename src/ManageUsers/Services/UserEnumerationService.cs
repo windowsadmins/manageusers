@@ -98,7 +98,7 @@ public sealed class UserEnumerationService
     /// Anything in C:\Users not in that path set (and not a system folder / exclusion)
     /// is a stale candidate. This avoids the naive foldername-equals-username match
     /// which would misclassify collision-suffixed profile directories (e.g.
-    /// "jsmith.ECU" for local account "jsmith").
+    /// "jsmith.EXAMPLE" for local account "jsmith").
     /// </summary>
     public List<StaleProfileInfo> GetStaleProfiles(HashSet<string> exclusions, HashSet<string> protectedSids)
     {
