@@ -6,4 +6,10 @@ product:
   description: Manages local user accounts on shared Windows devices by removing inactive accounts based on area/location deletion policies.
 signing_certificate: ${SIGNING_CERT_CN}
 postinstall_action: script
+# Earlier packages of the same tool under other UpgradeCodes, removed on install
+# so only one entry is left in Programs and Features.
+supersedes:
+  - 'E71145FE-08C7-5D34-BA2D-B55BC7829896'
+  - '5399D10A-8244-5237-8FB5-CE76864DC9B1'
+  - 'FD290D07-7C12-560D-8584-B7478FFAAD1E'
 install_location: 'C:\Program Files\ManageUsers'
